@@ -1,0 +1,724 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sedap TV - Buyurtmalar</title>
+  <style>
+    :root {
+      --bg: #f3f4f6;
+      --text: #1f2937;
+      --muted: #6b7280;
+      --border: #e5e7eb;
+      --green: #16a34a;
+      --green-soft: #dcfce7;
+      --green-soft-2: #bbf7d0;
+      --white: #ffffff;
+      --shadow: 0 8px 24px rgba(0,0,0,0.06);
+      --danger: #dc2626;
+      --amber: #d97706;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: Arial, Helvetica, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+    }
+    .topbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+      padding: 18px 24px;
+      background: #111827;
+      color: #fff;
+      position: sticky;
+      top: 0;
+      z-index: 10;
+    }
+    .brand {
+      display: flex;
+      align-items: baseline;
+      gap: 12px;
+    }
+    .brand h1 {
+      margin: 0;
+      font-size: 28px;
+      letter-spacing: 0.5px;
+    }
+    .brand span {
+      color: #d1d5db;
+      font-size: 14px;
+    }
+    .topbar-right {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+    .clock {
+      font-size: 20px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+    }
+    .status-pill {
+      padding: 8px 12px;
+      border-radius: 999px;
+      font-size: 13px;
+      background: rgba(255,255,255,0.12);
+      color: #e5e7eb;
+    }
+    .status-pill.ok { background: rgba(34,197,94,0.2); color: #bbf7d0; }
+    .status-pill.err { background: rgba(239,68,68,0.2); color: #fecaca; }
+    .btn {
+      border: 0;
+      background: #374151;
+      color: #fff;
+      padding: 10px 14px;
+      border-radius: 10px;
+      cursor: pointer;
+      font-size: 14px;
+    }
+    .btn:hover { background: #4b5563; }
+    .btn.primary { background: #2563eb; }
+    .btn.primary:hover { background: #1d4ed8; }
+
+    .settings {
+      background: #fff;
+      border-bottom: 1px solid var(--border);
+      padding: 16px 24px;
+      display: none;
+    }
+    .settings.show { display: block; }
+    .settings-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(160px, 1fr));
+      gap: 12px;
+      align-items: end;
+    }
+    .field label {
+      display: block;
+      font-size: 13px;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+    .field input {
+      width: 100%;
+      padding: 10px 12px;
+      border: 1px solid #d1d5db;
+      border-radius: 10px;
+      font-size: 14px;
+      outline: none;
+    }
+    .field input:focus { border-color: #2563eb; }
+    .settings-actions { display: flex; gap: 10px; align-items: center; }
+    .settings-note {
+      margin-top: 10px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .settings-error {
+      margin-top: 10px;
+      font-size: 13px;
+      color: var(--danger);
+      min-height: 18px;
+    }
+
+    .board {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      min-height: calc(100vh - 76px);
+    }
+    .column {
+      padding: 20px;
+      min-width: 0;
+    }
+    .column-left {
+      background: #ffffff;
+      border-right: 2px solid #e5e7eb;
+    }
+    .column-right {
+      background: #eaf7ee;
+    }
+    .column-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 18px;
+      padding-bottom: 14px;
+      border-bottom: 2px solid rgba(0,0,0,0.06);
+    }
+    .column-title {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .column-title h2 {
+      margin: 0;
+      font-size: 32px;
+      line-height: 1.1;
+    }
+    .count-badge {
+      min-width: 42px;
+      height: 42px;
+      padding: 0 10px;
+      border-radius: 999px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 20px;
+      font-weight: 700;
+      background: #111827;
+      color: #fff;
+    }
+    .column-right .count-badge { background: #166534; }
+    .column-sub {
+      color: var(--muted);
+      font-size: 14px;
+      margin-top: 4px;
+    }
+
+    .orders {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+      gap: 16px;
+      align-content: start;
+    }
+    .order-card {
+      background: #fff;
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 18px;
+      box-shadow: var(--shadow);
+      min-width: 0;
+    }
+    .column-right .order-card {
+      background: #f0fdf4;
+      border-color: #86efac;
+    }
+    .order-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+    .order-number {
+      font-size: 30px;
+      font-weight: 800;
+      line-height: 1;
+      letter-spacing: 0.5px;
+      color: #111827;
+    }
+    .order-status {
+      padding: 6px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      white-space: nowrap;
+      background: #f3f4f6;
+      color: #374151;
+    }
+    .order-status.preparing { background: #fef3c7; color: #92400e; }
+    .order-status.pending { background: #e5e7eb; color: #374151; }
+    .order-status.ready { background: #dcfce7; color: #166534; }
+    .order-status.completed { background: #bbf7d0; color: #166534; }
+
+    .customer-name {
+      font-size: 20px;
+      font-weight: 700;
+      margin-bottom: 10px;
+      word-break: break-word;
+    }
+    .items {
+      list-style: none;
+      padding: 0;
+      margin: 0 0 12px 0;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .items li {
+      font-size: 15px;
+      color: #374151;
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+      border-bottom: 1px dashed #e5e7eb;
+      padding-bottom: 4px;
+    }
+    .items li:last-child { border-bottom: 0; padding-bottom: 0; }
+    .item-qty {
+      font-weight: 700;
+      color: #111827;
+      white-space: nowrap;
+    }
+    .meta {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-size: 13px;
+      color: var(--muted);
+      margin-top: 10px;
+    }
+    .meta strong { color: #374151; }
+    .empty {
+      grid-column: 1 / -1;
+      padding: 40px 20px;
+      border: 2px dashed #d1d5db;
+      border-radius: 16px;
+      text-align: center;
+      color: #6b7280;
+      font-size: 20px;
+      background: rgba(255,255,255,0.5);
+    }
+    .column-right .empty {
+      border-color: #86efac;
+      background: rgba(255,255,255,0.45);
+    }
+
+    .footer-note {
+      padding: 10px 24px 18px;
+      color: #6b7280;
+      font-size: 13px;
+      text-align: center;
+    }
+
+    @media (max-width: 1100px) {
+      .settings-grid { grid-template-columns: 1fr 1fr; }
+      .column-title h2 { font-size: 26px; }
+      .order-number { font-size: 26px; }
+    }
+    @media (max-width: 800px) {
+      .board { grid-template-columns: 1fr; }
+      .column-left { border-right: 0; border-bottom: 2px solid #e5e7eb; }
+      .topbar { padding: 14px 16px; }
+      .column { padding: 16px; }
+      .settings { padding: 14px 16px; }
+      .settings-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <h1>SEDAP TV</h1>
+      <span>Buyurtmalar holati</span>
+    </div>
+    <div class="topbar-right">
+      <div id="connectionStatus" class="status-pill">Ulanmagan</div>
+      <div id="clock" class="clock">--:--:--</div>
+      <button id="toggleSettings" class="btn" type="button">Sozlamalar</button>
+    </div>
+  </header>
+
+  <section id="settingsPanel" class="settings show">
+    <div class="settings-grid">
+      <div class="field">
+        <label for="apiBase">API manzil</label>
+        <input id="apiBase" type="text" placeholder="http://localhost:3001" />
+      </div>
+      <div class="field">
+        <label for="login">Email yoki telefon</label>
+        <input id="login" type="text" placeholder="manager.chilonzor@sedap.uz" />
+      </div>
+      <div class="field">
+        <label for="password">Parol</label>
+        <input id="password" type="password" placeholder="Parol" />
+      </div>
+      <div class="settings-actions">
+        <button id="saveConnectBtn" class="btn primary" type="button">Ulanish</button>
+        <button id="logoutBtn" class="btn" type="button">Chiqish</button>
+      </div>
+    </div>
+    <div class="settings-note">
+      TV sahifa serverdan zakazlarni olib ko'rsatadi. Token brauzerning <code>localStorage</code> ida saqlanadi.
+    </div>
+    <div id="settingsError" class="settings-error"></div>
+  </section>
+
+  <main class="board">
+    <section class="column column-left">
+      <div class="column-header">
+        <div>
+          <div class="column-title">
+            <h2>Tayyorlanmoqda</h2>
+            <span id="preparingCount" class="count-badge">0</span>
+          </div>
+          <div class="column-sub">Yangi va tayyorlanayotgan buyurtmalar</div>
+        </div>
+      </div>
+      <div id="preparingList" class="orders">
+        <div class="empty">Hozircha buyurtmalar yo'q</div>
+      </div>
+    </section>
+
+    <section class="column column-right">
+      <div class="column-header">
+        <div>
+          <div class="column-title">
+            <h2>Tayyor</h2>
+            <span id="readyCount" class="count-badge">0</span>
+          </div>
+          <div class="column-sub">Tayyor bo'lgan buyurtmalar</div>
+        </div>
+      </div>
+      <div id="readyList" class="orders">
+        <div class="empty">Hozircha tayyor buyurtmalar yo'q</div>
+      </div>
+    </section>
+  </main>
+
+  <div class="footer-note" id="lastUpdated">Oxirgi yangilanish: -</div>
+
+  <script>
+    (function () {
+      const STORAGE_KEY = 'sedap_tv_settings';
+      const TOKEN_KEY = 'sedap_tv_token';
+
+      const apiBaseInput = document.getElementById('apiBase');
+      const loginInput = document.getElementById('login');
+      const passwordInput = document.getElementById('password');
+      const saveConnectBtn = document.getElementById('saveConnectBtn');
+      const logoutBtn = document.getElementById('logoutBtn');
+      const toggleSettingsBtn = document.getElementById('toggleSettings');
+      const settingsPanel = document.getElementById('settingsPanel');
+      const settingsError = document.getElementById('settingsError');
+      const connectionStatus = document.getElementById('connectionStatus');
+      const lastUpdatedEl = document.getElementById('lastUpdated');
+
+      const preparingList = document.getElementById('preparingList');
+      const readyList = document.getElementById('readyList');
+      const preparingCount = document.getElementById('preparingCount');
+      const readyCount = document.getElementById('readyCount');
+
+      let refreshTimer = null;
+      let isLoading = false;
+
+      function loadSettings() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          return raw ? JSON.parse(raw) : {};
+        } catch (e) {
+          return {};
+        }
+      }
+
+      function saveSettings(settings) {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
+      }
+
+      function getToken() {
+        return localStorage.getItem(TOKEN_KEY) || '';
+      }
+
+      function setToken(token) {
+        if (token) localStorage.setItem(TOKEN_KEY, token);
+        else localStorage.removeItem(TOKEN_KEY);
+      }
+
+      function getApiBase() {
+        const v = (apiBaseInput.value || '').trim().replace(/\/+$/, '');
+        return v || 'http://localhost:3001';
+      }
+
+      function setStatus(text, type) {
+        connectionStatus.textContent = text;
+        connectionStatus.className = 'status-pill ' + (type || '');
+      }
+
+      function showError(message) {
+        settingsError.textContent = message || '';
+      }
+
+      function formatTime(value) {
+        if (!value) return '-';
+        const d = new Date(value);
+        if (Number.isNaN(d.getTime())) return '-';
+        return d.toLocaleTimeString('uz-UZ', { hour: '2-digit', minute: '2-digit' });
+      }
+
+      function formatDateTime(value) {
+        if (!value) return '-';
+        const d = new Date(value);
+        if (Number.isNaN(d.getTime())) return '-';
+        return d.toLocaleString('uz-UZ', {
+          hour: '2-digit',
+          minute: '2-digit',
+          day: '2-digit',
+          month: '2-digit'
+        });
+      }
+
+      function escapeHtml(str) {
+        return String(str ?? '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#039;');
+      }
+
+      function statusLabel(status) {
+        const map = {
+          pending: 'Kutilmoqda',
+          preparing: 'Tayyorlanmoqda',
+          ready: 'Tayyor',
+          completed: 'Topshirildi'
+        };
+        return map[status] || status || '-';
+      }
+
+      function statusClass(status) {
+        if (status === 'preparing') return 'preparing';
+        if (status === 'pending') return 'pending';
+        if (status === 'ready') return 'ready';
+        if (status === 'completed') return 'completed';
+        return '';
+      }
+
+      function normalizeOrders(data) {
+        if (Array.isArray(data)) return data;
+        if (data && Array.isArray(data.orders)) return data.orders;
+        if (data && Array.isArray(data.data)) return data.data;
+        return [];
+      }
+
+      function getOrderNumber(order) {
+        return order.orderNumber || ('#' + order.id);
+      }
+
+      function renderOrders(container, orders, emptyText) {
+        if (!orders.length) {
+          container.innerHTML = '<div class="empty">' + escapeHtml(emptyText) + '</div>';
+          return;
+        }
+
+        container.innerHTML = orders.map(function (order) {
+          const items = Array.isArray(order.items) ? order.items : [];
+          const itemsHtml = items.length
+            ? '<ul class="items">' + items.map(function (item) {
+                const name = escapeHtml(item.name || 'Mahsulot');
+                const qty = Number(item.qty || 0);
+                return '<li><span>' + name + '</span><span class="item-qty">x' + qty + '</span></li>';
+              }).join('') + '</ul>'
+            : '<ul class="items"><li><span>Mahsulotlar ko\'rsatilmagan</span><span class="item-qty">-</span></li></ul>';
+
+          const customer = escapeHtml(order.customerName || 'Mijoz');
+          const orderNo = escapeHtml(getOrderNumber(order));
+          const status = escapeHtml(statusLabel(order.status));
+          const stClass = statusClass(order.status);
+          const orderedAt = escapeHtml(formatDateTime(order.orderedAt));
+          const readyAt = order.readyAt ? escapeHtml(formatDateTime(order.readyAt)) : '';
+          const prepMinutes = (order.prepMinutes !== null && order.prepMinutes !== undefined)
+            ? escapeHtml(order.prepMinutes + ' daqiqa')
+            : '';
+
+          return '' +
+            '<article class="order-card">' +
+              '<div class="order-top">' +
+                '<div class="order-number">' + orderNo + '</div>' +
+                '<div class="order-status ' + stClass + '">' + status + '</div>' +
+              '</div>' +
+              '<div class="customer-name">' + customer + '</div>' +
+              itemsHtml +
+              '<div class="meta">' +
+                '<div><strong>Buyurtma vaqti:</strong> ' + orderedAt + '</div>' +
+                (readyAt ? '<div><strong>Tayyor vaqti:</strong> ' + readyAt + '</div>' : '') +
+                (prepMinutes ? '<div><strong>Tayyorlash:</strong> ' + prepMinutes + '</div>' : '') +
+              '</div>' +
+            '</article>';
+        }).join('');
+      }
+
+      function sortByOldest(a, b) {
+        const da = new Date(a.orderedAt || 0).getTime();
+        const db = new Date(b.orderedAt || 0).getTime();
+        return da - db;
+      }
+
+      function isToday(value) {
+        if (!value) return false;
+        const date = new Date(value);
+        if (Number.isNaN(date.getTime())) return false;
+        const now = new Date();
+        return date.getFullYear() === now.getFullYear() &&
+          date.getMonth() === now.getMonth() &&
+          date.getDate() === now.getDate();
+      }
+
+      function sortByReadyDesc(a, b) {
+        const da = new Date(a.readyAt || a.updatedAt || a.orderedAt || 0).getTime();
+        const db = new Date(b.readyAt || b.updatedAt || b.orderedAt || 0).getTime();
+        return db - da;
+      }
+
+      async function apiFetch(path, options) {
+        const base = getApiBase();
+        const token = getToken();
+        const headers = Object.assign({ 'Content-Type': 'application/json' }, (options && options.headers) || {});
+        if (token) headers['Authorization'] = 'Bearer ' + token;
+
+        const response = await fetch(base + path, Object.assign({}, options || {}, { headers }));
+        const text = await response.text();
+        let data = null;
+        try { data = text ? JSON.parse(text) : null; } catch (e) { data = { raw: text }; }
+
+        if (!response.ok) {
+          const message = (data && (data.error || data.message)) || ('HTTP ' + response.status);
+          const err = new Error(message);
+          err.status = response.status;
+          err.data = data;
+          throw err;
+        }
+        return data;
+      }
+
+      async function login() {
+        const loginValue = (loginInput.value || '').trim();
+        const password = passwordInput.value || '';
+        if (!loginValue || !password) {
+          throw new Error('Email/telefon va parol kiriting');
+        }
+
+        const payload = { password: password };
+        if (loginValue.includes('@')) payload.email = loginValue;
+        else payload.phone = loginValue;
+
+        const data = await apiFetch('/auth/login', {
+          method: 'POST',
+          body: JSON.stringify(payload)
+        });
+
+        const token = data && (data.token || data.accessToken);
+        if (!token) throw new Error('Token olinmadi');
+        setToken(token);
+
+        const settings = loadSettings();
+        settings.apiBase = getApiBase();
+        settings.login = loginValue;
+        saveSettings(settings);
+
+        return data;
+      }
+
+      async function loadOrders() {
+        if (isLoading) return;
+        isLoading = true;
+        showError('');
+        try {
+          const data = await apiFetch('/orders', { method: 'GET' });
+          const orders = normalizeOrders(data);
+
+          const preparing = orders
+            .filter(function (o) { return (o.status === 'pending' || o.status === 'preparing') && isToday(o.orderedAt); })
+            .sort(sortByOldest);
+
+          const ready = orders
+            .filter(function (o) { return (o.status === 'ready' || o.status === 'completed') && isToday(o.readyAt || o.orderedAt); })
+            .sort(sortByReadyDesc);
+
+          renderOrders(preparingList, preparing, 'Hozircha tayyorlanayotgan buyurtmalar yo\'q');
+          renderOrders(readyList, ready, 'Hozircha tayyor buyurtmalar yo\'q');
+          preparingCount.textContent = String(preparing.length);
+          readyCount.textContent = String(ready.length);
+
+          setStatus('Ulangan', 'ok');
+          lastUpdatedEl.textContent = 'Oxirgi yangilanish: ' + new Date().toLocaleTimeString('uz-UZ');
+          settingsPanel.classList.remove('show');
+        } catch (err) {
+          if (err && err.status === 401) {
+            setToken('');
+            setStatus('Login kerak', 'err');
+            showError('Avtorizatsiya xatosi: qayta login qiling.');
+            settingsPanel.classList.add('show');
+          } else {
+            setStatus('Xatolik', 'err');
+            showError('Ulanishda xatolik: ' + (err.message || 'noma\'lum xato'));
+          }
+        } finally {
+          isLoading = false;
+        }
+      }
+
+      async function connectAndLoad() {
+        showError('');
+        setStatus('Ulanmoqda...', '');
+        saveSettings({
+          apiBase: getApiBase(),
+          login: (loginInput.value || '').trim()
+        });
+
+        try {
+          if (!getToken()) {
+            await login();
+          }
+          await loadOrders();
+        } catch (err) {
+          if (err && err.status === 401) {
+            setToken('');
+          }
+          setStatus('Xatolik', 'err');
+          showError(err.message || 'Ulanib bo\'lmadi');
+          settingsPanel.classList.add('show');
+        }
+      }
+
+      function startAutoRefresh() {
+        if (refreshTimer) clearInterval(refreshTimer);
+        refreshTimer = setInterval(loadOrders, 5000);
+      }
+
+      function updateClock() {
+        const now = new Date();
+        document.getElementById('clock').textContent = now.toLocaleTimeString('uz-UZ');
+      }
+
+      function init() {
+        const settings = loadSettings();
+        apiBaseInput.value = settings.apiBase || 'http://localhost:3001';
+        loginInput.value = settings.login || '';
+
+        toggleSettingsBtn.addEventListener('click', function () {
+          settingsPanel.classList.toggle('show');
+        });
+
+        saveConnectBtn.addEventListener('click', async function () {
+          // force new login if password provided, else try existing token
+          const password = (passwordInput.value || '').trim();
+          if (password) {
+            setToken('');
+          }
+          await connectAndLoad();
+          if (getToken()) passwordInput.value = '';
+        });
+
+        logoutBtn.addEventListener('click', function () {
+          setToken('');
+          passwordInput.value = '';
+          setStatus('Ulanmagan', '');
+          showError('Token o\'chirildi. Qayta login qiling.');
+          settingsPanel.classList.add('show');
+        });
+
+        updateClock();
+        setInterval(updateClock, 1000);
+        startAutoRefresh();
+
+        if (getToken()) {
+          settingsPanel.classList.remove('show');
+          loadOrders();
+        } else {
+          setStatus('Login kerak', '');
+        }
+      }
+
+      init();
+    })();
+  </script>
+</body>
+</html>
