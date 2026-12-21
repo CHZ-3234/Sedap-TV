@@ -585,25 +585,40 @@
           throw new Error('Email/telefon va parol kiriting');
         }
 
-        const payload = { password: password };
-        if (loginValue.includes('@')) payload.email = loginValue;
-        else payload.phone = loginValue;
-
-        const data = await apiFetch('/auth/login', {
-          method: 'POST',
-          body: JSON.stringify(payload)
+        // json-server'da /auth/login yo'q: xodimni password bo'yicha olamiz,
+        // keyin email yoki telefonni o'zimiz solishtiramiz.
+        const data = await apiFetch(
+          '/workers?password=' + encodeURIComponent(password),
+          { method: 'GET' }
+        );
+        const workers = Array.isArray(data) ? data : [];
+        const normalized = loginValue.toLowerCase();
+        const digits = loginValue.replace(/\D/g, '');
+        const worker = workers.find(function (w) {
+          const emailMatch = String(w.email || '').toLowerCase() === normalized;
+          const phoneMatch = digits && String(w.phone || '').replace(/\D/g, '') === digits;
+          return emailMatch || phoneMatch;
         });
 
-        const token = data && (data.token || data.accessToken);
-        if (!token) throw new Error('Token olinmadi');
+        if (!worker) throw new Error("Email/telefon yoki parol noto'g'ri");
+        if (['owner', 'manager'].indexOf(worker.role) === -1) {
+          throw new Error("Bu ekran faqat owner va menejer uchun");
+        }
+        if (worker.status !== 'active') {
+          throw new Error('Hisobingiz faol emas. Administratorga murojaat qiling.');
+        }
+
+        // Server token bermaydi: lokal sessiya uchun yordamchi token.
+        const token = 'tv-local-' + worker.id + '-' + Date.now();
         setToken(token);
 
         const settings = loadSettings();
         settings.apiBase = getApiBase();
         settings.login = loginValue;
+        settings.branchId = worker.branchId != null ? String(worker.branchId) : '';
         saveSettings(settings);
 
-        return data;
+        return { worker: worker };
       }
 
       async function loadOrders() {
@@ -613,13 +628,18 @@
         try {
           const data = await apiFetch('/orders', { method: 'GET' });
           const orders = normalizeOrders(data);
+          const settings = loadSettings();
+          const branchId = settings.branchId ? String(settings.branchId) : '';
+          const inScope = function (o) {
+            return !branchId || String(o.branchId) === branchId;
+          };
 
           const preparing = orders
-            .filter(function (o) { return (o.status === 'pending' || o.status === 'preparing') && isToday(o.orderedAt); })
+            .filter(function (o) { return inScope(o) && (o.status === 'pending' || o.status === 'preparing') && isToday(o.orderedAt); })
             .sort(sortByOldest);
 
           const ready = orders
-            .filter(function (o) { return (o.status === 'ready' || o.status === 'completed') && isToday(o.readyAt || o.orderedAt); })
+            .filter(function (o) { return inScope(o) && (o.status === 'ready' || o.status === 'completed') && isToday(o.readyAt || o.orderedAt); })
             .sort(sortByReadyDesc);
 
           renderOrders(preparingList, preparing, 'Hozircha tayyorlanayotgan buyurtmalar yo\'q');
