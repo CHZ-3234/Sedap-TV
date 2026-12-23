@@ -214,6 +214,18 @@
       letter-spacing: 0.5px;
       color: #111827;
     }
+    /* Browsers keep audio locked until someone clicks the page once: make that visible. */
+    #toggleSound.locked {
+      background: #f59e0b;
+      border-color: #f59e0b;
+      color: #1f2937;
+      font-weight: 800;
+      animation: soundPulse 1.2s ease-in-out infinite;
+    }
+    @keyframes soundPulse {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.6); }
+      50% { box-shadow: 0 0 0 10px rgba(245, 158, 11, 0); }
+    }
     .order-card.late {
       border-color: #fca5a5;
       background: #fef2f2;
@@ -342,7 +354,7 @@
     <div class="settings-grid">
       <div class="field">
         <label for="apiBase">API manzil</label>
-        <input id="apiBase" type="text" placeholder="http://localhost:3012" />
+        <input id="apiBase" type="text" placeholder="https://sedap-server.onrender.com" />
       </div>
       <div class="field">
         <label for="login">Email yoki telefon</label>
@@ -433,8 +445,16 @@
       const knownReadyIds = new Set();
       let readyBaselineSet = false;
 
+      // Sound is "on" in settings but the browser still blocks audio until the first click.
+      function isAudioLocked() {
+        return soundEnabled && (!audioCtx || audioCtx.state !== 'running');
+      }
+
       function updateSoundButton() {
-        toggleSoundBtn.textContent = soundEnabled ? 'Ovoz: Yoqiq' : 'Ovoz: O\'chiq';
+        const locked = isAudioLocked();
+        toggleSoundBtn.textContent = !soundEnabled ? 'Ovoz: O\'chiq' : locked ? 'Ovoz: bosing' : 'Ovoz: Yoqiq';
+        toggleSoundBtn.title = locked ? 'Brauzer ovozni bloklagan: bir marta bosing' : '';
+        toggleSoundBtn.classList.toggle('locked', locked);
         toggleSoundBtn.style.opacity = soundEnabled ? '1' : '0.7';
       }
 
@@ -468,10 +488,11 @@
         }
         if (ctx.state !== 'running') return;
 
-        // Yumshoq restoran qo'ng'irog'i: ikki nota, o'rtacha balandlik.
+        // Samolyotdagi "ding-dong": ikki yumshoq tonli qo'ng'iroq (G5 -> E5).
+        // `next` — keyingi nota boshlanguncha vaqt: birinchi nota so'nmay ikkinchisi boshlanadi.
         const notes = [
-          { freq: 880, dur: 0.18, vol: 0.22 },   // A5
-          { freq: 1174.66, dur: 0.32, vol: 0.2 } // D6
+          { freq: 783.99, dur: 1.1, vol: 0.55, next: 0.42 }, // G5 "ding"
+          { freq: 659.25, dur: 1.7, vol: 0.55 }              // E5 "dong"
         ];
         let t = ctx.currentTime + 0.02;
 
@@ -505,7 +526,7 @@
           osc.stop(t + note.dur + 0.03);
           osc2.stop(t + note.dur + 0.03);
 
-          t += note.dur + 0.06;
+          t += (note.next !== undefined ? note.next : note.dur + 0.06);
         });
       }
 
@@ -560,9 +581,20 @@
         else localStorage.removeItem(TOKEN_KEY);
       }
 
+      // API address when nothing is typed or saved: ?api=... in the page URL, else the matching
+      // server on Render (sedap-tv-xxx.onrender.com -> sedap-server-xxx.onrender.com), else local.
+      function defaultApiBase() {
+        const fromUrl = new URLSearchParams(location.search).get('api');
+        if (fromUrl) return fromUrl.trim().replace(/\/+$/, '');
+        if (/\.onrender\.com$/.test(location.hostname)) {
+          return location.protocol + '//' + location.hostname.replace(/^sedap-tv/, 'sedap-server');
+        }
+        return 'http://localhost:3012';
+      }
+
       function getApiBase() {
         const v = (apiBaseInput.value || '').trim().replace(/\/+$/, '');
-        return v || 'http://localhost:3012';
+        return v || defaultApiBase();
       }
 
       function setStatus(text, type) {
@@ -921,7 +953,7 @@
 
       function init() {
         const settings = loadSettings();
-        apiBaseInput.value = settings.apiBase || 'http://localhost:3012';
+        apiBaseInput.value = new URLSearchParams(location.search).get('api') || settings.apiBase || defaultApiBase();
         loginInput.value = settings.login || '';
         updateSoundButton();
 
@@ -944,6 +976,12 @@
         });
 
         toggleSoundBtn.addEventListener('click', function () {
+          // Audio blocked by the browser: this click only unlocks it (and plays the chime), sound stays on.
+          if (isAudioLocked()) {
+            unlockAudio();
+            playReadyChime().then(updateSoundButton);
+            return;
+          }
           soundEnabled = !soundEnabled;
           localStorage.setItem(SOUND_KEY, soundEnabled ? 'on' : 'off');
           updateSoundButton();
@@ -975,6 +1013,7 @@
         updateClock();
         setInterval(updateClock, 1000);
         setInterval(updateTimers, 1000);
+        setInterval(updateSoundButton, 1000);
         startAutoRefresh();
 
         if (getToken()) {

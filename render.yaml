@@ -1,0 +1,8 @@
+# Render Blueprint: static site, no build. The API address is found automatically
+# (sedap-tv... -> sedap-server...) or set with ?api=https://your-server.onrender.com in the URL.
+services:
+  - type: web
+    name: sedap-tv
+    runtime: static
+    buildCommand: echo "no build"
+    staticPublishPath: .
