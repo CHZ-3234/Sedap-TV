@@ -312,6 +312,7 @@
     <div class="topbar-right">
       <div id="connectionStatus" class="status-pill">Ulanmagan</div>
       <div id="clock" class="clock">--:--:--</div>
+      <button id="toggleSound" class="btn" type="button">Ovoz: Yoqiq</button>
       <button id="toggleSettings" class="btn" type="button">Sozlamalar</button>
     </div>
   </header>
@@ -379,6 +380,7 @@
     (function () {
       const STORAGE_KEY = 'sedap_tv_settings';
       const TOKEN_KEY = 'sedap_tv_token';
+      const SOUND_KEY = 'sedap_tv_sound';
 
       const apiBaseInput = document.getElementById('apiBase');
       const loginInput = document.getElementById('login');
@@ -386,6 +388,7 @@
       const saveConnectBtn = document.getElementById('saveConnectBtn');
       const logoutBtn = document.getElementById('logoutBtn');
       const toggleSettingsBtn = document.getElementById('toggleSettings');
+      const toggleSoundBtn = document.getElementById('toggleSound');
       const settingsPanel = document.getElementById('settingsPanel');
       const settingsError = document.getElementById('settingsError');
       const connectionStatus = document.getElementById('connectionStatus');
@@ -398,6 +401,118 @@
 
       let refreshTimer = null;
       let isLoading = false;
+
+      // --- Ovoz (restoran uchun yumshoq, normal chime) ---
+      let soundEnabled = localStorage.getItem(SOUND_KEY) !== 'off';
+      let audioCtx = null;
+      let audioUnlocked = false;
+      const knownReadyIds = new Set();
+      let readyBaselineSet = false;
+
+      function updateSoundButton() {
+        toggleSoundBtn.textContent = soundEnabled ? 'Ovoz: Yoqiq' : 'Ovoz: O\'chiq';
+        toggleSoundBtn.style.opacity = soundEnabled ? '1' : '0.7';
+      }
+
+      function getAudioContext() {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (!Ctx) return null;
+        if (!audioCtx || audioCtx.state === 'closed') audioCtx = new Ctx();
+        return audioCtx;
+      }
+
+      function unlockAudio() {
+        const ctx = getAudioContext();
+        if (!ctx) return;
+        if (ctx.state === 'suspended') {
+          ctx.resume().then(function () {
+            if (ctx.state === 'running') audioUnlocked = true;
+          }).catch(function () {});
+        } else if (ctx.state === 'running') {
+          audioUnlocked = true;
+        }
+      }
+
+      async function playReadyChime() {
+        if (!soundEnabled) return;
+        const ctx = getAudioContext();
+        if (!ctx) return;
+        try {
+          if (ctx.state === 'suspended') await ctx.resume();
+        } catch (e) {
+          return;
+        }
+        if (ctx.state !== 'running') return;
+
+        // Yumshoq restoran qo'ng'irog'i: ikki nota, o'rtacha balandlik.
+        const notes = [
+          { freq: 880, dur: 0.18, vol: 0.22 },   // A5
+          { freq: 1174.66, dur: 0.32, vol: 0.2 } // D6
+        ];
+        let t = ctx.currentTime + 0.02;
+
+        notes.forEach(function (note) {
+          var osc = ctx.createOscillator();
+          var gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(note.freq, t);
+
+          // Yengil harmonika (yumshoq "bell" effekti)
+          var osc2 = ctx.createOscillator();
+          var gain2 = ctx.createGain();
+          osc2.type = 'sine';
+          osc2.frequency.setValueAtTime(note.freq * 2, t);
+
+          gain.gain.setValueAtTime(0.0001, t);
+          gain.gain.linearRampToValueAtTime(note.vol, t + 0.02);
+          gain.gain.exponentialRampToValueAtTime(0.0001, t + note.dur);
+
+          gain2.gain.setValueAtTime(0.0001, t);
+          gain2.gain.linearRampToValueAtTime(note.vol * 0.15, t + 0.02);
+          gain2.gain.exponentialRampToValueAtTime(0.0001, t + note.dur * 0.6);
+
+          osc.connect(gain);
+          osc2.connect(gain2);
+          gain.connect(ctx.destination);
+          gain2.connect(ctx.destination);
+
+          osc.start(t);
+          osc2.start(t);
+          osc.stop(t + note.dur + 0.03);
+          osc2.stop(t + note.dur + 0.03);
+
+          t += note.dur + 0.06;
+        });
+      }
+
+      function handleReadyAlerts(readyOrders) {
+        var currentIds = new Set(readyOrders.map(function (o) { return String(o.id); }));
+
+        // Birinchi yuklashda signal bermaymiz (faqat bazani olamiz).
+        if (!readyBaselineSet) {
+          currentIds.forEach(function (id) { knownReadyIds.add(id); });
+          readyBaselineSet = true;
+          return;
+        }
+
+        var hasNewReady = false;
+        readyOrders.forEach(function (o) {
+          var id = String(o.id);
+          if (!knownReadyIds.has(id)) {
+            hasNewReady = true;
+            knownReadyIds.add(id);
+          }
+        });
+
+        // Ro'yxatdan chiqib ketganlarni ham tozalab turamiz.
+        knownReadyIds.forEach(function (id) {
+          if (!currentIds.has(id)) knownReadyIds.delete(id);
+        });
+
+        if (hasNewReady) {
+          playReadyChime();
+        }
+      }
 
       function loadSettings() {
         try {
@@ -492,7 +607,8 @@
         return order.orderNumber || ('#' + order.id);
       }
 
-      function renderOrders(container, orders, emptyText) {
+      function renderOrders(container, orders, emptyText, options) {
+        var opts = options || {};
         if (!orders.length) {
           container.innerHTML = '<div class="empty">' + escapeHtml(emptyText) + '</div>';
           return;
@@ -517,6 +633,10 @@
           const prepMinutes = (order.prepMinutes !== null && order.prepMinutes !== undefined)
             ? escapeHtml(order.prepMinutes + ' daqiqa')
             : '';
+          const canPickup = !!opts.allowPickup && (order.status === 'ready' || order.status === 'completed');
+          const pickupBtn = canPickup
+            ? '<div style="margin-top:12px;"><button class="btn primary pickup-btn" data-order-id="' + escapeHtml(order.id) + '" style="width:100%;background:#16a34a;">Olib ketildi</button></div>'
+            : '';
 
           return '' +
             '<article class="order-card">' +
@@ -531,6 +651,7 @@
                 (readyAt ? '<div><strong>Tayyor vaqti:</strong> ' + readyAt + '</div>' : '') +
                 (prepMinutes ? '<div><strong>Tayyorlash:</strong> ' + prepMinutes + '</div>' : '') +
               '</div>' +
+              pickupBtn +
             '</article>';
         }).join('');
       }
@@ -576,6 +697,22 @@
           throw err;
         }
         return data;
+      }
+
+      async function markPickedUp(orderId) {
+        var ok = window.confirm('Buyurtma #' + orderId + ' mijozga berildimi?');
+        if (!ok) return;
+        try {
+          setStatus('Yangilanmoqda...', '');
+          await apiFetch('/orders/' + encodeURIComponent(orderId), {
+            method: 'PATCH',
+            body: JSON.stringify({ pickedUpAt: new Date().toISOString() })
+          });
+          await loadOrders();
+        } catch (err) {
+          setStatus('Xatolik', 'err');
+          showError('Belgilashda xatolik: ' + (err.message || 'noma\'lum xato'));
+        }
       }
 
       async function login() {
@@ -639,11 +776,13 @@
             .sort(sortByOldest);
 
           const ready = orders
-            .filter(function (o) { return inScope(o) && (o.status === 'ready' || o.status === 'completed') && isToday(o.readyAt || o.orderedAt); })
+            .filter(function (o) { return inScope(o) && !o.pickedUpAt && (o.status === 'ready' || o.status === 'completed') && isToday(o.readyAt || o.orderedAt); })
             .sort(sortByReadyDesc);
 
+          handleReadyAlerts(ready);
+
           renderOrders(preparingList, preparing, 'Hozircha tayyorlanayotgan buyurtmalar yo\'q');
-          renderOrders(readyList, ready, 'Hozircha tayyor buyurtmalar yo\'q');
+          renderOrders(readyList, ready, 'Hozircha tayyor buyurtmalar yo\'q', { allowPickup: true });
           preparingCount.textContent = String(preparing.length);
           readyCount.textContent = String(ready.length);
 
@@ -702,9 +841,35 @@
         const settings = loadSettings();
         apiBaseInput.value = settings.apiBase || 'http://localhost:3001';
         loginInput.value = settings.login || '';
+        updateSoundButton();
+
+        // Brauzer ovoz siyosati: birinchi harakatda audio konteksni ochamiz.
+        var unlockHandler = function () { unlockAudio(); };
+        document.addEventListener('pointerdown', unlockHandler, { passive: true });
+        document.addEventListener('keydown', unlockHandler);
+        document.addEventListener('touchstart', unlockHandler, { passive: true });
+        unlockAudio();
 
         toggleSettingsBtn.addEventListener('click', function () {
           settingsPanel.classList.toggle('show');
+        });
+
+        readyList.addEventListener('click', function (e) {
+          var btn = e.target.closest('.pickup-btn');
+          if (!btn) return;
+          var orderId = btn.getAttribute('data-order-id');
+          if (orderId) markPickedUp(orderId);
+        });
+
+        toggleSoundBtn.addEventListener('click', function () {
+          soundEnabled = !soundEnabled;
+          localStorage.setItem(SOUND_KEY, soundEnabled ? 'on' : 'off');
+          updateSoundButton();
+          if (soundEnabled) {
+            unlockAudio();
+            // Foydalanuvchi ovozni yoqqanini bilishi uchun qisqa signal.
+            playReadyChime();
+          }
         });
 
         saveConnectBtn.addEventListener('click', async function () {
