@@ -214,6 +214,27 @@
       letter-spacing: 0.5px;
       color: #111827;
     }
+    .order-card.late {
+      border-color: #fca5a5;
+      background: #fef2f2;
+    }
+    .timer {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      margin: 0 0 10px 0;
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 16px;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      background: #e5e7eb;
+      color: #374151;
+    }
+    .timer.ok { background: #dcfce7; color: #166534; }
+    .timer.soon { background: #fef3c7; color: #92400e; }
+    .timer.late { background: #fee2e2; color: #b91c1c; }
+    .late-note { color: #b91c1c; font-weight: 700; }
     .order-status {
       padding: 6px 10px;
       border-radius: 999px;
@@ -320,7 +341,7 @@
     <div class="settings-grid">
       <div class="field">
         <label for="apiBase">API manzil</label>
-        <input id="apiBase" type="text" placeholder="http://localhost:3001" />
+        <input id="apiBase" type="text" placeholder="http://localhost:3012" />
       </div>
       <div class="field">
         <label for="login">Email yoki telefon</label>
@@ -398,6 +419,9 @@
 
       let refreshTimer = null;
       let isLoading = false;
+      // cookerId -> first name, so a card can say who is cooking it
+      let cookNames = {};
+      let cookNamesAt = 0;
 
       function loadSettings() {
         try {
@@ -423,7 +447,7 @@
 
       function getApiBase() {
         const v = (apiBaseInput.value || '').trim().replace(/\/+$/, '');
-        return v || 'http://localhost:3001';
+        return v || 'http://localhost:3012';
       }
 
       function setStatus(text, type) {
@@ -481,6 +505,52 @@
         return '';
       }
 
+      // Minutes between two timestamps, or null if one is missing.
+      function minutesBetween(from, to) {
+        const a = new Date(from).getTime();
+        const b = new Date(to).getTime();
+        if (!from || !to || Number.isNaN(a) || Number.isNaN(b)) return null;
+        return Math.max(0, Math.round((b - a) / 60000));
+      }
+
+      // Live countdown text and tone for an open order. Late = past dueAt.
+      function timerView(dueAt) {
+        const due = new Date(dueAt).getTime();
+        if (!dueAt || Number.isNaN(due)) return null;
+        const diff = due - Date.now();
+        const abs = Math.abs(diff);
+        const mm = String(Math.floor(abs / 60000)).padStart(2, '0');
+        const ss = String(Math.floor((abs % 60000) / 1000)).padStart(2, '0');
+        if (diff < 0) return { tone: 'late', text: 'Kechikdi +' + mm + ':' + ss };
+        return { tone: diff < 3 * 60000 ? 'soon' : 'ok', text: 'Qoldi ' + mm + ':' + ss };
+      }
+
+      function updateTimers() {
+        document.querySelectorAll('.timer[data-due]').forEach(function (el) {
+          const view = timerView(el.getAttribute('data-due'));
+          if (!view) return;
+          el.textContent = view.text;
+          el.className = 'timer ' + view.tone;
+          const card = el.closest('.order-card');
+          if (card) card.classList.toggle('late', view.tone === 'late');
+        });
+      }
+
+      async function loadCookNames() {
+        if (Date.now() - cookNamesAt < 60000) return;
+        try {
+          const data = await apiFetch('/workers?role=cooker', { method: 'GET' });
+          const map = {};
+          (Array.isArray(data) ? data : []).forEach(function (w) {
+            map[w.id] = String(w.fullName || '').split(' ')[0];
+          });
+          cookNames = map;
+          cookNamesAt = Date.now();
+        } catch (e) {
+          // names are optional: cards just omit the cook
+        }
+      }
+
       function normalizeOrders(data) {
         if (Array.isArray(data)) return data;
         if (data && Array.isArray(data.orders)) return data.orders;
@@ -514,22 +584,33 @@
           const stClass = statusClass(order.status);
           const orderedAt = escapeHtml(formatDateTime(order.orderedAt));
           const readyAt = order.readyAt ? escapeHtml(formatDateTime(order.readyAt)) : '';
-          const prepMinutes = (order.prepMinutes !== null && order.prepMinutes !== undefined)
-            ? escapeHtml(order.prepMinutes + ' daqiqa')
-            : '';
+          const open = order.status === 'pending' || order.status === 'preparing';
+          const closed = order.status === 'ready' || order.status === 'completed';
+          const timer = open ? timerView(order.dueAt) : null;
+          const cook = order.cookerId != null && cookNames[order.cookerId] ? escapeHtml(cookNames[order.cookerId]) : '';
+          const spent = closed ? minutesBetween(order.startedAt || order.orderedAt, order.readyAt) : null;
+          const promised = minutesBetween(order.orderedAt, order.dueAt);
+          const wasLate = closed && order.dueAt && order.readyAt && new Date(order.readyAt) > new Date(order.dueAt);
+          const prepMinutes = spent !== null
+            ? escapeHtml(spent + ' daqiqa') + (promised !== null ? ' (va\'da: ' + escapeHtml(promised + ' daqiqa') + ')' : '')
+            : (order.prepMinutes !== null && order.prepMinutes !== undefined)
+              ? escapeHtml(order.prepMinutes + ' daqiqa')
+              : '';
 
           return '' +
-            '<article class="order-card">' +
+            '<article class="order-card' + (timer && timer.tone === 'late' ? ' late' : '') + '">' +
               '<div class="order-top">' +
                 '<div class="order-number">' + orderNo + '</div>' +
                 '<div class="order-status ' + stClass + '">' + status + '</div>' +
               '</div>' +
               '<div class="customer-name">' + customer + '</div>' +
+              (timer ? '<div class="timer ' + timer.tone + '" data-due="' + escapeHtml(order.dueAt) + '">' + escapeHtml(timer.text) + '</div>' : '') +
               itemsHtml +
               '<div class="meta">' +
                 '<div><strong>Buyurtma vaqti:</strong> ' + orderedAt + '</div>' +
                 (readyAt ? '<div><strong>Tayyor vaqti:</strong> ' + readyAt + '</div>' : '') +
-                (prepMinutes ? '<div><strong>Tayyorlash:</strong> ' + prepMinutes + '</div>' : '') +
+                (cook ? '<div><strong>Oshpaz:</strong> ' + cook + '</div>' : '') +
+                (prepMinutes ? '<div><strong>Tayyorlash:</strong> ' + prepMinutes + (wasLate ? ' <span class="late-note">· kechikkan</span>' : '') + '</div>' : '') +
               '</div>' +
             '</article>';
         }).join('');
@@ -626,6 +707,7 @@
         isLoading = true;
         showError('');
         try {
+          await loadCookNames();
           const data = await apiFetch('/orders', { method: 'GET' });
           const orders = normalizeOrders(data);
           const settings = loadSettings();
@@ -700,7 +782,7 @@
 
       function init() {
         const settings = loadSettings();
-        apiBaseInput.value = settings.apiBase || 'http://localhost:3001';
+        apiBaseInput.value = settings.apiBase || 'http://localhost:3012';
         loginInput.value = settings.login || '';
 
         toggleSettingsBtn.addEventListener('click', function () {
@@ -727,6 +809,7 @@
 
         updateClock();
         setInterval(updateClock, 1000);
+        setInterval(updateTimers, 1000);
         startAutoRefresh();
 
         if (getToken()) {
